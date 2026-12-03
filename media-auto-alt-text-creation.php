@@ -3,7 +3,7 @@
  * Plugin Name:       Media Auto Alt Text Creation
  * Plugin URI:        https://github.com/brainbytescreative1/Media-Auto-Alt-Text-Creation
  * Description:       Automatically sets a clean title and alt text (and optionally caption and description) from the file name when an image is uploaded to the Media Library.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Brain Bytes Creative
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MAATC_VERSION', '1.0.0' );
+define( 'MAATC_VERSION', '1.1.0' );
 define( 'MAATC_FILE', __FILE__ );
 define( 'MAATC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MAATC_URL', plugin_dir_url( __FILE__ ) );

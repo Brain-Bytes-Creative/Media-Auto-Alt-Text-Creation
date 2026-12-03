@@ -4,7 +4,7 @@ Tags: alt text, image title, media library, accessibility, seo
 Requires at least: 5.8
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,6 +27,10 @@ Settings are under Settings > Media Alt Text.
 Developers can adjust the generated text with the `maatc_generated_text` filter.
 
 == Changelog ==
+
+= 1.1.0 =
+* CSV import preview lists every row that didn't match an image, with the address from the CSV and why it didn't match.
+* For theme and plugin images, the preview shows each template file and line that hardcodes the image, with its current alt text.
 
 = 1.0.0 =
 * Initial release.

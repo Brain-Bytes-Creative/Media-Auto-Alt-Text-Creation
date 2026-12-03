@@ -200,12 +200,58 @@ function maatc_render_csv_unmatched( $rows ) {
 					<td><?php echo (int) $row['line']; ?></td>
 					<td style="word-break:break-all"><code><?php echo '' !== $row['url'] ? esc_html( $row['url'] ) : '&mdash;'; ?></code></td>
 					<td><?php echo esc_html( $row['alt'] ); ?></td>
-					<td><?php echo esc_html( isset( $row['reason'] ) ? $row['reason'] : '' ); ?></td>
+					<td>
+						<?php echo esc_html( isset( $row['reason'] ) ? $row['reason'] : '' ); ?>
+						<?php maatc_render_csv_locations( isset( $row['locations'] ) ? $row['locations'] : array() ); ?>
+					</td>
 				</tr>
 			<?php endforeach; ?>
 		</tbody>
 	</table>
 	<?php
+}
+
+/**
+ * List the theme or plugin files that hardcode an image, grouped by file.
+ *
+ * @param array $locations From maatc_find_hardcoded_references().
+ */
+function maatc_render_csv_locations( $locations ) {
+	if ( ! $locations ) {
+		return;
+	}
+
+	$files = array();
+	foreach ( $locations as $location ) {
+		$files[ $location['file'] ][] = $location;
+	}
+
+	echo '<ul style="margin:.5em 0 0;list-style:disc;padding-left:1.5em">';
+	foreach ( $files as $file => $lines ) {
+		$parts = array();
+		foreach ( $lines as $location ) {
+			if ( $location['commented'] ) {
+				/* translators: %d: line number. */
+				$parts[] = sprintf( __( 'line %d (commented out)', 'media-auto-alt-text-creation' ), $location['line'] );
+			} elseif ( null === $location['alt'] ) {
+				/* translators: %d: line number. */
+				$parts[] = sprintf( __( 'line %d', 'media-auto-alt-text-creation' ), $location['line'] );
+			} elseif ( '' === $location['alt'] ) {
+				/* translators: %d: line number. */
+				$parts[] = sprintf( __( 'line %d (no alt)', 'media-auto-alt-text-creation' ), $location['line'] );
+			} else {
+				/* translators: 1: line number, 2: current alt text. */
+				$parts[] = sprintf( __( 'line %1$d (alt="%2$s")', 'media-auto-alt-text-creation' ), $location['line'], $location['alt'] );
+			}
+		}
+		printf(
+			'<li><code>wp-content/%1$s</code>: %2$s%3$s</li>',
+			esc_html( $file ),
+			esc_html( implode( ', ', $parts ) ),
+			$lines[0]['overridden'] ? ' <em>' . esc_html__( '(not used: the child theme has its own copy of this file)', 'media-auto-alt-text-creation' ) . '</em>' : ''
+		);
+	}
+	echo '</ul>';
 }
 
 /**
@@ -468,6 +514,9 @@ function maatc_import_csv_row( $data, $url_col, $alt_col, $line, $dry_run ) {
 	if ( ! $id ) {
 		$row['status'] = 'not_found';
 		$row['reason'] = $match['reason'];
+		if ( ! empty( $match['locations'] ) ) {
+			$row['locations'] = $match['locations'];
+		}
 		return $row;
 	}
 
@@ -540,16 +589,19 @@ function maatc_find_attachment_by_url( $url ) {
  * scaled image ("photo.jpg" when WordPress stored "photo-scaled.jpg").
  *
  * @param string $url Image URL.
- * @return array { id: int, reason: string } The reason is '' when an image was found.
+ * @return array { id: int, reason: string, locations?: array } The reason is '' when an image was found.
+ *               Locations list the theme or plugin files that hardcode an image outside the uploads folder.
  */
 function maatc_match_attachment( $url ) {
 	global $wpdb;
 
 	$relative = maatc_upload_path_from_url( $url );
 	if ( '' === $relative ) {
+		$locations = maatc_find_hardcoded_references( $url );
 		return array(
-			'id'     => 0,
-			'reason' => maatc_not_in_uploads_reason( $url ),
+			'id'        => 0,
+			'reason'    => maatc_not_in_uploads_reason( $url, $locations ),
+			'locations' => $locations,
 		);
 	}
 
@@ -591,23 +643,129 @@ function maatc_match_attachment( $url ) {
 /**
  * Explain why a URL outside the uploads folder can't be matched.
  *
- * @param string $url URL from the CSV.
+ * @param string $url       URL from the CSV.
+ * @param array  $locations Theme or plugin files that reference it, from maatc_find_hardcoded_references().
  * @return string
  */
-function maatc_not_in_uploads_reason( $url ) {
+function maatc_not_in_uploads_reason( $url, $locations = array() ) {
 	$path = wp_parse_url( trim( $url ), PHP_URL_PATH );
 	if ( ! $path ) {
 		return __( 'This is not a URL or file path.', 'media-auto-alt-text-creation' );
 	}
 
 	if ( false !== strpos( $path, '/wp-content/themes/' ) ) {
-		return __( 'This is a theme file (in /wp-content/themes/), not a Media Library image. Its alt text is set in the theme templates, so change it there.', 'media-auto-alt-text-creation' );
+		return $locations
+			? __( 'This is a theme file, not a Media Library image. Its alt text is hardcoded in these theme files:', 'media-auto-alt-text-creation' )
+			: __( 'This is a theme file, not a Media Library image. No template in the active theme mentions this file name, so it may be added by CSS, JavaScript or another theme.', 'media-auto-alt-text-creation' );
 	}
 	if ( false !== strpos( $path, '/wp-content/plugins/' ) ) {
-		return __( 'This is a plugin file (in /wp-content/plugins/), not a Media Library image. Its alt text is set by the plugin.', 'media-auto-alt-text-creation' );
+		return $locations
+			? __( 'This is a plugin file, not a Media Library image. Its alt text is hardcoded in these plugin files:', 'media-auto-alt-text-creation' )
+			: __( 'This is a plugin file, not a Media Library image. Its alt text is set by the plugin.', 'media-auto-alt-text-creation' );
 	}
 
 	return __( 'This address is not in the uploads folder (/wp-content/uploads/), so it is not a Media Library image.', 'media-auto-alt-text-creation' );
+}
+
+/**
+ * Find the theme or plugin files that hardcode an image, by its file name.
+ *
+ * Theme images are searched for in the active theme and, for a child theme,
+ * its parent. Plugin images are searched for in the plugin's own folder.
+ *
+ * @param string $url URL from the CSV.
+ * @return array[] { file: path under wp-content, line: int, alt: string|null, commented: bool, overridden: bool }
+ */
+function maatc_find_hardcoded_references( $url ) {
+	$path = wp_parse_url( trim( $url ), PHP_URL_PATH );
+	if ( ! $path ) {
+		return array();
+	}
+	$path = rawurldecode( $path );
+	$name = wp_basename( $path );
+	if ( '' === $name || ! preg_match( '/\.[a-z0-9]+$/i', $name ) ) {
+		return array();
+	}
+
+	$child  = wp_normalize_path( get_stylesheet_directory() );
+	$parent = wp_normalize_path( get_template_directory() );
+	$roots  = array();
+	if ( false !== strpos( $path, '/wp-content/themes/' ) ) {
+		$roots[] = $child;
+		if ( $parent !== $child ) {
+			$roots[] = $parent;
+		}
+	} elseif ( preg_match( '#/wp-content/plugins/([^/]+)/#', $path, $m ) ) {
+		$dir = wp_normalize_path( WP_PLUGIN_DIR . '/' . $m[1] );
+		if ( is_dir( $dir ) ) {
+			$roots[] = $dir;
+		}
+	}
+
+	$content_dir = trailingslashit( wp_normalize_path( WP_CONTENT_DIR ) );
+	$found       = array();
+
+	foreach ( $roots as $root ) {
+		foreach ( maatc_template_files( $root ) as $file => $lines ) {
+			foreach ( $lines as $index => $text ) {
+				if ( false === strpos( $text, $name ) ) {
+					continue;
+				}
+				$alt = null;
+				if ( preg_match( '/<img\b[^>]*?' . preg_quote( $name, '/' ) . '.*?>/i', $text, $img ) || preg_match( '/<img\b.*?' . preg_quote( $name, '/' ) . '.*/i', $text, $img ) ) {
+					$alt = preg_match( '/\balt\s*=\s*(["\'])(.*?)\1/i', $img[0], $a ) ? $a[2] : '';
+				}
+				$relative = substr( $file, strlen( trailingslashit( $root ) ) );
+
+				$found[] = array(
+					'file'       => 0 === strpos( $file, $content_dir ) ? substr( $file, strlen( $content_dir ) ) : $file,
+					'line'       => $index + 1,
+					'alt'        => $alt,
+					'commented'  => (bool) preg_match( '#^\s*(//|\#|\*|/\*|<!--)#', $text ),
+					// A parent theme file is not used when the child theme has its own copy.
+					'overridden' => $root === $parent && $parent !== $child && file_exists( trailingslashit( $child ) . $relative ),
+				);
+			}
+		}
+	}
+
+	return $found;
+}
+
+/**
+ * Read the template files of a theme or plugin folder, once per request.
+ *
+ * @param string $root Folder to search.
+ * @return array File path => lines.
+ */
+function maatc_template_files( $root ) {
+	static $cache = array();
+	if ( isset( $cache[ $root ] ) ) {
+		return $cache[ $root ];
+	}
+
+	$files = array();
+	$iter  = new RecursiveIteratorIterator(
+		new RecursiveCallbackFilterIterator(
+			new RecursiveDirectoryIterator( $root, FilesystemIterator::SKIP_DOTS ),
+			function ( $item ) {
+				return ! ( $item->isDir() && in_array( $item->getFilename(), array( 'node_modules', 'vendor', '.git' ), true ) );
+			}
+		)
+	);
+	foreach ( $iter as $item ) {
+		if ( ! preg_match( '/\.(php|html?|twig|js)$/i', $item->getFilename() ) || preg_match( '/\.min\.js$/i', $item->getFilename() ) || $item->getSize() > MB_IN_BYTES ) {
+			continue;
+		}
+		$text = file_get_contents( $item->getPathname() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		if ( false !== $text ) {
+			$files[ wp_normalize_path( $item->getPathname() ) ] = preg_split( '/\r\n|\r|\n/', $text );
+		}
+	}
+	ksort( $files );
+
+	$cache[ $root ] = $files;
+	return $files;
 }
 
 /**

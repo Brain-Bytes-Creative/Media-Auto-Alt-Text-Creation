@@ -226,8 +226,8 @@ The preview stays available for one hour. After that, upload the CSV again.
 
 | Reason shown | What to do |
 |---|---|
-| **Theme file** (address under `/wp-content/themes/`) | Icons and graphics built into the theme aren't Media Library images, so the import can't change them. Their alt text is set in the theme's templates. |
-| **Plugin file** (address under `/wp-content/plugins/`) | Same as above: the plugin sets that image's alt text. |
+| **Theme file** (address under `/wp-content/themes/`) | Icons and graphics built into the theme aren't Media Library images, so the import can't change them. The preview lists every template file and line in the active theme (and its parent) that uses the file name, with the current alt text. Edit the alt text in those files. Lines in a parent theme file that the child theme overrides are marked as not used, and commented-out lines are marked too. |
+| **Plugin file** (address under `/wp-content/plugins/`) | Same as above, searching that plugin's own folder. |
 | **Not in the uploads folder** | Only addresses under `/wp-content/uploads/` can be Media Library images. |
 | **Same file name at another path** | An image with the same file name exists in a different folder (for example uploaded again in a later month). If it's the same picture, change the address in the CSV to the one shown. |
 | **File exists but isn't in the Media Library** | The file is in the uploads folder but was never added to the library, so there's no alt text to change. |
