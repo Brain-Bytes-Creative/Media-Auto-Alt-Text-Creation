@@ -208,7 +208,7 @@ Only the **alt text** is changed. Titles, captions and descriptions are left alo
 1. Choose the CSV file.
 2. Tick **Preview** to see what would change without saving anything. (Leave it unticked to apply the changes straight away.)
 3. Click **Upload CSV and update alt text**.
-4. Check the results table. It shows every row with the matched image (click the #ID to open it), the old alt text, the new alt text and the result.
+4. Check the results. Any rows that didn't match an image are listed first, with the address from the CSV and why it didn't match. Below that, the full table shows every row with the matched image (click the #ID to open it), the old alt text, the new alt text and the result.
 5. If everything looks right, click **Confirm and update N images**. There's no need to upload the file again. The images are matched again at this point, so the update reflects the library as it is now.
 
 The preview stays available for one hour. After that, upload the CSV again.
@@ -221,6 +221,17 @@ The preview stays available for one hour. After that, upload the CSV again.
 | **Already set** | The image already has exactly this alt text. Nothing to do. |
 | **No matching image** | No image in this site's Media Library has that path. The image may have been deleted, uploaded under a different name, or exist only on another site. |
 | **Skipped (missing URL or alt text)** | The row's URL or alt text cell is blank. Blank alt text never clears an existing value. |
+
+### Why a row didn't match
+
+| Reason shown | What to do |
+|---|---|
+| **Theme file** (address under `/wp-content/themes/`) | Icons and graphics built into the theme aren't Media Library images, so the import can't change them. Their alt text is set in the theme's templates. |
+| **Plugin file** (address under `/wp-content/plugins/`) | Same as above: the plugin sets that image's alt text. |
+| **Not in the uploads folder** | Only addresses under `/wp-content/uploads/` can be Media Library images. |
+| **Same file name at another path** | An image with the same file name exists in a different folder (for example uploaded again in a later month). If it's the same picture, change the address in the CSV to the one shown. |
+| **File exists but isn't in the Media Library** | The file is in the uploads folder but was never added to the library, so there's no alt text to change. |
+| **No image has that path** | The image was deleted, renamed, or only exists on another site (for example uploaded to live after this copy was made). |
 
 ---
 

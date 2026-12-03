@@ -101,8 +101,11 @@ function maatc_render_csv_results( $results ) {
 		$results['dry_run'] ? esc_html__( 'Preview only, nothing was saved.', 'media-auto-alt-text-creation' ) : esc_html__( 'Import finished.', 'media-auto-alt-text-creation' ),
 		esc_html( implode( ' · ', $summary ) )
 	);
+
+	maatc_render_csv_unmatched( $results['rows'] );
 	?>
-	<table class="widefat striped" style="margin-top:1em">
+	<h3><?php esc_html_e( 'All rows', 'media-auto-alt-text-creation' ); ?></h3>
+	<table class="widefat striped">
 		<thead>
 			<tr>
 				<th><?php esc_html_e( 'Row', 'media-auto-alt-text-creation' ); ?></th>
@@ -125,7 +128,12 @@ function maatc_render_csv_results( $results ) {
 					</td>
 					<td><?php echo esc_html( $row['old_alt'] ); ?></td>
 					<td><?php echo esc_html( $row['alt'] ); ?></td>
-					<td><?php echo esc_html( $labels[ $row['status'] ] ); ?></td>
+					<td>
+						<?php echo esc_html( $labels[ $row['status'] ] ); ?>
+						<?php if ( ! empty( $row['reason'] ) ) : ?>
+							<br><span class="description"><?php echo esc_html( $row['reason'] ); ?></span>
+						<?php endif; ?>
+					</td>
 				</tr>
 			<?php endforeach; ?>
 		</tbody>
@@ -152,6 +160,52 @@ function maatc_render_csv_results( $results ) {
 		</form>
 		<?php
 	endif;
+}
+
+/**
+ * List the CSV rows that matched no image, with the address from the CSV and why.
+ *
+ * @param array $rows Result rows.
+ */
+function maatc_render_csv_unmatched( $rows ) {
+	$unmatched = array_filter( $rows, function ( $row ) {
+		return in_array( $row['status'], array( 'not_found', 'skipped' ), true );
+	} );
+	if ( ! $unmatched ) {
+		return;
+	}
+	?>
+	<h3>
+		<?php
+		printf(
+			/* translators: %d: number of rows. */
+			esc_html( _n( '%d row was not matched to an image', '%d rows were not matched to an image', count( $unmatched ), 'media-auto-alt-text-creation' ) ),
+			count( $unmatched )
+		);
+		?>
+	</h3>
+	<p><?php esc_html_e( 'These rows will not change anything. Fix the address in the CSV and upload it again, or leave them out.', 'media-auto-alt-text-creation' ); ?></p>
+	<table class="widefat striped" style="margin-bottom:1em">
+		<thead>
+			<tr>
+				<th style="width:4em"><?php esc_html_e( 'Row', 'media-auto-alt-text-creation' ); ?></th>
+				<th><?php esc_html_e( 'Address in the CSV', 'media-auto-alt-text-creation' ); ?></th>
+				<th><?php esc_html_e( 'New alt text', 'media-auto-alt-text-creation' ); ?></th>
+				<th><?php esc_html_e( 'Why it was not matched', 'media-auto-alt-text-creation' ); ?></th>
+			</tr>
+		</thead>
+		<tbody>
+			<?php foreach ( $unmatched as $row ) : ?>
+				<tr>
+					<td><?php echo (int) $row['line']; ?></td>
+					<td style="word-break:break-all"><code><?php echo '' !== $row['url'] ? esc_html( $row['url'] ) : '&mdash;'; ?></code></td>
+					<td><?php echo esc_html( $row['alt'] ); ?></td>
+					<td><?php echo esc_html( isset( $row['reason'] ) ? $row['reason'] : '' ); ?></td>
+				</tr>
+			<?php endforeach; ?>
+		</tbody>
+	</table>
+	<?php
 }
 
 /**
@@ -399,15 +453,21 @@ function maatc_import_csv_row( $data, $url_col, $alt_col, $line, $dry_run ) {
 		'id'      => 0,
 		'old_alt' => '',
 		'status'  => 'skipped',
+		'reason'  => '',
 	);
 
 	if ( '' === $url || '' === $alt ) {
+		$row['reason'] = '' === $url
+			? __( 'The URL cell is blank.', 'media-auto-alt-text-creation' )
+			: __( 'The alt text cell is blank. Blank alt text never clears an existing value.', 'media-auto-alt-text-creation' );
 		return $row;
 	}
 
-	$id = maatc_find_attachment_by_url( $url );
+	$match = maatc_match_attachment( $url );
+	$id    = $match['id'];
 	if ( ! $id ) {
 		$row['status'] = 'not_found';
+		$row['reason'] = $match['reason'];
 		return $row;
 	}
 
@@ -465,18 +525,32 @@ function maatc_upload_path_from_url( $url ) {
 /**
  * Find an image attachment from its URL, on any domain.
  *
- * Also matches resized copies ("photo-300x200.jpg") and the original of a
- * scaled image ("photo.jpg" when WordPress stored "photo-scaled.jpg").
- *
  * @param string $url Image URL.
  * @return int Attachment ID, or 0.
  */
 function maatc_find_attachment_by_url( $url ) {
+	$match = maatc_match_attachment( $url );
+	return $match['id'];
+}
+
+/**
+ * Find an image attachment from its URL, on any domain, and say why when there is none.
+ *
+ * Also matches resized copies ("photo-300x200.jpg") and the original of a
+ * scaled image ("photo.jpg" when WordPress stored "photo-scaled.jpg").
+ *
+ * @param string $url Image URL.
+ * @return array { id: int, reason: string } The reason is '' when an image was found.
+ */
+function maatc_match_attachment( $url ) {
 	global $wpdb;
 
 	$relative = maatc_upload_path_from_url( $url );
 	if ( '' === $relative ) {
-		return 0;
+		return array(
+			'id'     => 0,
+			'reason' => maatc_not_in_uploads_reason( $url ),
+		);
 	}
 
 	$candidates = array( $relative );
@@ -501,9 +575,86 @@ function maatc_find_attachment_by_url( $url ) {
 			)
 		);
 		if ( $id ) {
-			return $id;
+			return array(
+				'id'     => $id,
+				'reason' => '',
+			);
 		}
 	}
 
-	return 0;
+	return array(
+		'id'     => 0,
+		'reason' => maatc_not_in_library_reason( $relative, $unsized ),
+	);
+}
+
+/**
+ * Explain why a URL outside the uploads folder can't be matched.
+ *
+ * @param string $url URL from the CSV.
+ * @return string
+ */
+function maatc_not_in_uploads_reason( $url ) {
+	$path = wp_parse_url( trim( $url ), PHP_URL_PATH );
+	if ( ! $path ) {
+		return __( 'This is not a URL or file path.', 'media-auto-alt-text-creation' );
+	}
+
+	if ( false !== strpos( $path, '/wp-content/themes/' ) ) {
+		return __( 'This is a theme file (in /wp-content/themes/), not a Media Library image. Its alt text is set in the theme templates, so change it there.', 'media-auto-alt-text-creation' );
+	}
+	if ( false !== strpos( $path, '/wp-content/plugins/' ) ) {
+		return __( 'This is a plugin file (in /wp-content/plugins/), not a Media Library image. Its alt text is set by the plugin.', 'media-auto-alt-text-creation' );
+	}
+
+	return __( 'This address is not in the uploads folder (/wp-content/uploads/), so it is not a Media Library image.', 'media-auto-alt-text-creation' );
+}
+
+/**
+ * Explain why an uploads path has no Media Library image.
+ *
+ * @param string $relative Path relative to the uploads folder, as in the CSV.
+ * @param string $unsized  The same path without a size suffix such as "-300x200".
+ * @return string
+ */
+function maatc_not_in_library_reason( $relative, $unsized ) {
+	global $wpdb;
+
+	// An image with the same file name in another folder is likely the same picture, uploaded again.
+	$name = wp_basename( $unsized );
+	$like = '%/' . $wpdb->esc_like( $name );
+	$path = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->prepare(
+			"SELECT pm.post_id, pm.meta_value FROM {$wpdb->postmeta} pm
+			INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+			WHERE pm.meta_key = '_wp_attached_file' AND ( pm.meta_value = %s OR pm.meta_value LIKE %s ) AND p.post_type = 'attachment'
+			LIMIT 1",
+			$name,
+			$like
+		)
+	);
+	if ( $path ) {
+		return sprintf(
+			/* translators: 1: path from the CSV, 2: attachment ID, 3: that image's path. */
+			__( 'No image at uploads/%1$s. Image #%2$d has the same file name at uploads/%3$s; if it is the same picture, change the URL in the CSV to that one.', 'media-auto-alt-text-creation' ),
+			$relative,
+			(int) $path->post_id,
+			$path->meta_value
+		);
+	}
+
+	$uploads = wp_get_upload_dir();
+	if ( file_exists( trailingslashit( $uploads['basedir'] ) . $relative ) ) {
+		return sprintf(
+			/* translators: %s: path from the CSV. */
+			__( 'The file uploads/%s exists on this site but was never added to the Media Library, so it has no alt text to change.', 'media-auto-alt-text-creation' ),
+			$relative
+		);
+	}
+
+	return sprintf(
+		/* translators: %s: path from the CSV. */
+		__( 'No image in the Media Library of this site has the path uploads/%s. It may have been deleted, renamed, or only exist on another site.', 'media-auto-alt-text-creation' ),
+		$relative
+	);
 }
